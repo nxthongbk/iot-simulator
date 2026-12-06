@@ -161,8 +161,18 @@ button:disabled{opacity:.55;cursor:not-allowed}
 </main>
 <script>
 const $=id=>document.getElementById(id);
+
+const API_BASE = '/simulator';
+
+async function apiFetch(path, options = {}) {
+    return fetch(`${API_BASE}${path}`, options);
+}
+
+
 let currentSensors=[];
 let stateRequestInProgress=false;
+
+
 
 function renderSensors(sensors){
  currentSensors=sensors;
@@ -229,8 +239,8 @@ async function requestState(){
  if(stateRequestInProgress)return;
  stateRequestInProgress=true;
  try{
-  const r=await fetch('/api/state',{cache:'no-store'});
-  if(!r.ok)throw new Error(`HTTP ${r.status}`);
+   const r = await apiFetch('/api/state', {cache:'no-store'});
+if(!r.ok)throw new Error(`HTTP ${r.status}`);
   const d=await r.json();
   updateMqttStatus(d);
   updateLastPublish(d);
@@ -275,7 +285,7 @@ async function saveAndApply(){
  $('save-button').disabled=true;
  $('status').textContent='Saving sensor and HVAC settings...';
  try{
-  const r=await fetch('/api/apply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sensors,hvac})});
+  const r=await apiFetch('/api/apply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sensors,hvac})});
   const d=await r.json();
   if(!r.ok)throw new Error(d.error||`HTTP ${r.status}`);
   currentSensors=sensors.map(s=>({...currentSensors.find(x=>x.id===s.id),...s}));
@@ -309,7 +319,7 @@ function renderEnergy(energy){
 
 async function publishNow(){
  try{
-  const r=await fetch('/api/publish',{method:'POST'});
+  const r=await apiFetch('/api/publish',{method:'POST'});
   const d=await r.json();
   $('status').textContent=d.message||d.error||'Publish request completed';
   await requestState();
