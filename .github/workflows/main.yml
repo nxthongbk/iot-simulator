@@ -118,13 +118,13 @@ jobs:
       #     push: true
       #     tags: nxthongbk/gnet-device-simulator-dev-261006-000000020:latest
 
-      - name: Build and push GNET-DEV-260923-000000001-Simulator
-        id: GNET-DEV-260923-000000001-Simulator
+      - name: Build and push GNET-DEV-261028-000000029-Simulator
+        id: GNET-DEV-261028-000000029-Simulator
         uses: docker/build-push-action@v2
         with:
-          context: ./GNET-DEV-260923-000000001-Simulator
-          file: ./GNET-DEV-260923-000000001-Simulator/Dockerfile
+          context: ./DEV-261028-000000029-Simulator
+          file: ./GNET-DEV-261028-000000029-Simulator/Dockerfile
           push: true
-          tags: nxthongbk/gnet-device-simulator-dev-260923-000000001:latest
+          tags: nxthongbk/gnet-device-simulator-dev-261028-000000029:latest
 
         
