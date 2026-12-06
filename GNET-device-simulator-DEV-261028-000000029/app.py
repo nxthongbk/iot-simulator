@@ -426,11 +426,19 @@ def calculate_low_cost():
         return waiting("Outdoor temperature is above the gas furnace operating range")
     if ecop is None or gas_eff_percent is None:
         return waiting("Unable to calculate equipment efficiency")
-    gas_eff = gas_eff_percent / 100.0
+
+
+    gas_eff = gas_eff_percent
     if ecop <= 0 or gas_eff <= 0:
         return waiting("Invalid equipment efficiency")
 
+
+
+
     ratio_a = ecop / gas_eff
+
+
+
     ratio_b = electricity_cost / gas_cost
     if ratio_a > ratio_b:
         heating_source = "HP_HEAT"
