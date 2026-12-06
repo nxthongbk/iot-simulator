@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sensor Simulator</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:28px;background:#f3f5f8;color:#202938;font:15px Arial,sans-serif}
+main{max-width:900px;margin:auto}
+h1{font-size:25px;margin:0 0 6px}
+.subtitle{color:#667085;margin-bottom:22px}
+.sensor-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.sensor{background:white;border:1px solid #dfe4ec;border-radius:10px;padding:17px}
+.sensor h2{font-size:17px;margin:0 0 14px}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+label{display:block;color:#596579;font-size:13px}
+input{width:100%;padding:11px;margin-top:6px;border:1px solid #cbd3df;border-radius:7px;font-size:16px;color:#202938}
+input:focus{outline:2px solid #9ac9ff;border-color:#3986d8}
+.actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:18px}
+button{border:0;border-radius:7px;padding:11px 19px;background:#1769aa;color:white;font-weight:600;font-size:14px;cursor:pointer}
+button.secondary{background:#e7edf4;color:#263445}
+.status{color:#667085;font-size:13px}
+.info{margin-top:18px;padding:13px 15px;background:#fff;border:1px solid #dfe4ec;border-radius:8px;color:#596579;font-size:13px}
+@media(max-width:620px){body{padding:16px}.sensor-list{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+ <h1>Temperature & Humidity Simulator</h1>
+ <div class="subtitle">Device: {{device_id}} · Edit readings for each sensor, then save.</div>
+ <div class="sensor-list" id="sensors"></div>
+ <div class="actions">
+  <button onclick="saveReadings()">Save & Apply</button>
+  <button class="secondary" onclick="publishNow()">Publish Now</button>
+  <span class="status" id="status">Loading sensor values...</span>
+ </div>
+ <div class="info">The simulator sends the five sensor readings using the configured MQTT telemetry topic. Values remain unchanged until you edit and save them.</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let currentSensors=[];
+function renderSensors(sensors){
+ currentSensors=sensors;
+ $('sensors').innerHTML=sensors.map(s=>`
+  <section class="sensor">
+   <h2>Sensor ${s.id}</h2>
+   <div class="fields">
+    <label>Temperature (°C)
+     <input type="number" step="0.1" min="-40" max="100" id="temp-${s.id}" value="${Number(s.temp).toFixed(1)}">
+    </label>
+    <label>Humidity (%RH)
+     <input type="number" step="0.1" min="0" max="100" id="hum-${s.id}" value="${Number(s.hum).toFixed(1)}">
+    </label>
+   </div>
+  </section>`).join('');
+}
+async function loadState(){
+ const r=await fetch('/api/state');const d=await r.json();
+ renderSensors(d.sensors);
+ $('status').textContent=`Simulator: ${d.simulator_running?'Running':'Stopped'} · MQTT: ${d.mqtt_status}`;
+}
+async function saveReadings(){
+ const sensors=currentSensors.map(s=>({
+  id:s.id,
+  temp:Number($('temp-'+s.id).value),
+  hum:Number($('hum-'+s.id).value)
+ }));
+ const r=await fetch('/api/sensors',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sensors})});
+ const d=await r.json();
+ $('status').textContent=d.message||d.error;
+ if(r.ok) await loadState();
+}
+async function publishNow(){
+ const r=await fetch('/api/publish',{method:'POST'});
+ const d=await r.json();
+ $('status').textContent=d.message||d.error;
+}
+loadState();
+</script>
+</body>
+</html>
