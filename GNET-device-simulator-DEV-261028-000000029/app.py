@@ -54,6 +54,13 @@ REQUEST_TOPIC = f"device/{DEVICE_ID}/attribute/uplink"
 # Low-cost heating configuration. Prices and HVAC curves are received from Cloud.
 DEFAULT_GAS_COST = 3.52  # cent/kWh, as specified in the supplied algorithm
 OAT_SENSOR_ID = 1
+# Latest SOP configuration received from Cloud via MQTT downlink.
+sop_data = {
+    "values": {},
+    "timestamp": None,
+    "received_at": None,
+}
+
 low_cost_data = {
     "electricity_cost": None,
     "gas_cost": DEFAULT_GAS_COST,
@@ -262,6 +269,32 @@ def get_energy_snapshot():
         }
 
 
+def get_sop_snapshot():
+    with lock:
+        return {
+            "values": {key: dict(value) for key, value in sop_data["values"].items()},
+            "timestamp": sop_data["timestamp"],
+            "received_at": sop_data["received_at"],
+        }
+
+
+def request_sop_from_cloud():
+    """Request the current SOP configuration using the existing REQUEST uplink."""
+    if not MQTT_ENABLED or mqtt_client is None or not mqtt_connected:
+        raise RuntimeError(f"MQTT is not connected: {mqtt_status}")
+
+    request_payload = {
+        "type": "REQUEST",
+        "timestamp": int(time.time()),
+        "data": {"type": "sop"},
+    }
+    info = mqtt_client.publish(REQUEST_TOPIC, json.dumps(request_payload), qos=1)
+    if info.rc != mqtt.MQTT_ERR_SUCCESS:
+        raise RuntimeError(f"SOP request publish failed (rc={info.rc})")
+    print("[MQTT] SOP REQUEST sent:", json.dumps(request_payload))
+    return "SOP request sent to Cloud"
+
+
 def safe_float(value):
     try:
         return float(value)
@@ -300,6 +333,22 @@ def process_downlink(payload):
     data = payload.get("data", payload)
     if not isinstance(data, dict):
         return
+
+    # Cloud replies to REQUEST with: {"type":"REQUEST","data":{"sop":{...}}}
+    sop = data.get("sop")
+    if isinstance(sop, dict):
+        valid_sop = {}
+        for key, config in sop.items():
+            if isinstance(config, dict):
+                valid_sop[str(key)] = {
+                    "enabled": bool(config.get("enabled", False)),
+                    "value": config.get("value"),
+                }
+        with lock:
+            sop_data["values"] = valid_sop
+            sop_data["timestamp"] = payload.get("timestamp")
+            sop_data["received_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        print("[SOP] Configuration updated:", json.dumps(valid_sop, ensure_ascii=False))
 
     energy_rate = data.get("energy_rate")
     if isinstance(energy_rate, dict):
@@ -418,27 +467,23 @@ def calculate_low_cost():
         return waiting("Waiting for HVAC performance curves from Cloud")
 
     ecop = interpolate_curve(electric.get("performance_curve", []), oat, "cop")
-    gas_eff_percent = gas.get("efficiency")
+    gas_eff_value = safe_float(gas.get("efficiency"))
     min_oat, max_oat = gas.get("min_oat"), gas.get("max_oat")
     if min_oat is not None and oat < min_oat:
         return waiting("Outdoor temperature is below the gas furnace operating range")
     if max_oat is not None and oat > max_oat:
         return waiting("Outdoor temperature is above the gas furnace operating range")
-    if ecop is None or gas_eff_percent is None:
+    if ecop is None or gas_eff_value is None:
         return waiting("Unable to calculate equipment efficiency")
 
+    # Cloud may send efficiency as fraction (0.80 = 80%)
+    # or percentage (80 = 80%). Normalize to a 0..1 fraction.
+    gas_eff = gas_eff_value if 0 < gas_eff_value <= 1 else gas_eff_value / 100.0
 
-    gas_eff = gas_eff_percent
-    if ecop <= 0 or gas_eff <= 0:
+    if ecop <= 0 or not 0 < gas_eff <= 1:
         return waiting("Invalid equipment efficiency")
 
-
-
-
     ratio_a = ecop / gas_eff
-
-
-
     ratio_b = electricity_cost / gas_cost
     if ratio_a > ratio_b:
         heating_source = "HP_HEAT"
@@ -453,8 +498,8 @@ def calculate_low_cost():
     result = {
         "mode": "LOW_COST", "status": "calculated",
         "oat": round(oat, 1), "ecop": round(ecop, 3),
-        "gas_efficiency": round(gas_eff_percent, 2),
-        "gas_eff": round(gas_eff, 3),
+        "gas_efficiency": round(gas_eff * 100.0, 2),
+        "gas_eff": round(gas_eff, 4),
         "efficiency_ratio": round(ratio_a, 3),
         "tariff_ratio": round(ratio_b, 3),
         "electricity_cost": electricity_cost, "gas_cost": gas_cost,
@@ -482,7 +527,7 @@ def mqtt_on_message(client, userdata, msg):
 def publish_loop():
     global mqtt_status
     last_request_time = 0
-    request_types = ("energy_rate", "season", "hvac")
+    request_types = ("energy_rate", "season", "hvac", "sop")
     while running:
         now = time.time()
         if mqtt_connected and now - last_request_time >= 60:
@@ -560,6 +605,7 @@ def get_state_snapshot():
             "mqtt_host": MQTT_HOST,
             "mqtt_port": MQTT_PORT,
             "energy": get_energy_snapshot(),
+            "sop": get_sop_snapshot(),
         }
 
 
@@ -732,6 +778,11 @@ class SimulatorRequestHandler(BaseHTTPRequestHandler):
                 data = self.read_json()
                 save_hvac_settings(data)
                 self.send_json({"ok": True, "message": "HVAC settings saved"})
+                return
+
+            if path == "/api/sop/request":
+                message = request_sop_from_cloud()
+                self.send_json({"ok": True, "message": message})
                 return
 
             if path == "/api/start":

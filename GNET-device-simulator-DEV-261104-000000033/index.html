@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sensor Simulator</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:28px;background:#f3f5f8;color:#202938;font:15px Arial,sans-serif}
+main{max-width:1180px;margin:auto}
+h1{font-size:25px;margin:0 0 6px}
+.subtitle{color:#667085;margin-bottom:18px}
+.connection{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;background:#fff;border:1px solid #dfe4ec;border-radius:9px;padding:12px 14px;margin-bottom:18px}
+.mqtt-status{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0}
+.mqtt-telemetry{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-left:auto;padding-left:16px;border-left:1px solid #e4e7ec}
+.mqtt-telemetry-label{font-size:12px;color:#667085}
+.mqtt-telemetry-time{font-size:16px;font-weight:700;font-variant-numeric:tabular-nums}
+.mqtt-telemetry-meta{font-size:12px;color:#667085}
+@media(max-width:620px){.mqtt-telemetry{width:100%;margin:4px 0 0;padding:10px 0 0;border-left:0;border-top:1px solid #e4e7ec}}
+.dot{width:10px;height:10px;border-radius:50%;background:#98a2b3;flex:0 0 10px}
+.connection.connected .dot{background:#16a34a;box-shadow:0 0 0 3px #dcfce7}
+.connection.connecting .dot{background:#d97706;box-shadow:0 0 0 3px #fef3c7}
+.connection.disconnected .dot,.connection.error .dot{background:#dc2626;box-shadow:0 0 0 3px #fee2e2}
+.connection-title{font-weight:700}
+.connection-detail{font-size:13px;color:#667085}
+.dashboard{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(340px,.85fr);gap:18px;align-items:start}
+.left-column,.right-column{min-width:0;display:grid;gap:14px}
+.sensor-panel,.energy-panel{background:#fff;border:1px solid #dfe4ec;border-radius:10px;padding:15px}
+.sensor-panel h2,.hvac-panel h2,.energy-panel h2{font-size:18px;margin:0 0 12px}
+.sensor-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.sensor{background:#fff;border:1px solid #dfe4ec;border-radius:8px;padding:12px;min-width:0}
+.sensor h3,.hvac-card h3{font-size:16px;margin:0 0 12px}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+label{display:block;color:#596579;font-size:13px}
+input,select{width:100%;padding:11px;margin-top:6px;border:1px solid #cbd3df;border-radius:7px;font-size:15px;color:#202938;background:#fff}
+input:focus,select:focus{outline:2px solid #9ac9ff;border-color:#3986d8}
+.actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:18px}
+button{border:0;border-radius:7px;padding:11px 19px;background:#1769aa;color:white;font-weight:600;font-size:14px;cursor:pointer}
+button.secondary{background:#e7edf4;color:#263445}
+button:disabled{opacity:.55;cursor:not-allowed}
+.status{color:#667085;font-size:13px}
+.hvac-panel{background:#fff;border:1px solid #dfe4ec;border-radius:10px;padding:15px}
+.hvac-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.hvac-card{background:#fff;border:1px solid #dfe4ec;border-radius:8px;padding:13px;min-width:0}
+.hvac-card h3{font-size:15px}
+.hvac-card .fields{gap:10px}
+.hvac-card input,.hvac-card select{padding:10px;font-size:14px}
+.hvac-flags{display:grid;grid-template-columns:1fr;gap:10px;margin-top:4px}
+.flag-field{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.flag-field select{width:110px;margin:0}
+.onboard{margin-top:12px;padding:12px 14px;background:#f3f5f8;border:1px solid #dfe4ec;border-radius:8px;color:#596579;font-size:13px}
+.onboard strong{color:#202938}
+.last-publish{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;padding:15px;background:#fff;border:1px solid #dfe4ec;border-radius:9px}
+.last-publish-label{font-size:13px;color:#667085}
+.last-publish-time{font-size:19px;font-weight:700;margin-top:5px;font-variant-numeric:tabular-nums}
+.last-publish-meta{font-size:12px;color:#667085;margin-top:4px}
+.energy-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.energy-item{padding:11px 12px;background:#f8fafc;border:1px solid #e4e7ec;border-radius:8px;min-width:0}
+.energy-label{font-size:12px;color:#667085;margin-bottom:5px}
+.energy-value{font-size:17px;font-weight:700;overflow-wrap:anywhere}
+.energy-subtitle{font-size:12px;color:#667085;margin-top:4px}
+.energy-result{margin-top:12px;padding:13px;background:#f8fafc;border:1px solid #dfe4ec;border-radius:8px}
+.energy-result strong{font-size:18px}
+.energy-result .reason{font-size:13px;color:#596579;margin-top:6px;line-height:1.45}
+.energy-status{font-size:13px;color:#667085;margin-top:10px;line-height:1.45}
+.sop-panel{background:#fff;border:1px solid #dfe4ec;border-radius:10px;padding:15px}
+.sop-panel h2{font-size:18px;margin:0}
+.sop-header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.sop-table{width:100%;border-collapse:collapse;font-size:13px}
+.sop-table th,.sop-table td{padding:10px 8px;border-bottom:1px solid #e8ecf2;text-align:left;vertical-align:middle}
+.sop-table th{color:#667085;font-weight:600;background:#f8fafc}
+.sop-table td:first-child{font-weight:600;overflow-wrap:anywhere}
+.sop-enabled{font-weight:700;color:#15803d}
+.sop-disabled{font-weight:700;color:#667085}
+.sop-meta{font-size:12px;color:#667085;margin-top:10px}
+.sop-empty{padding:16px;background:#f8fafc;border:1px dashed #cbd3df;border-radius:8px;color:#667085;font-size:13px}
+@media(max-width:620px){.sop-table{font-size:12px}.sop-table th,.sop-table td{padding:8px 5px}}
+.source-hp{color:#1769aa}.source-gas{color:#a15c00}
+.info{margin-top:18px;padding:13px 15px;background:#fff;border:1px solid #dfe4ec;border-radius:8px;color:#596579;font-size:13px;line-height:1.5}
+@media(max-width:900px){.dashboard{grid-template-columns:1fr}}
+@media(max-width:620px){body{padding:16px}.sensor-list{grid-template-columns:1fr}.fields{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<main>
+ <h1>Temperature & Humidity Simulator</h1>
+ <div class="subtitle">Device: {{device_id}} · Edit sensor and HVAC values, then select Save & Apply.</div>
+
+ <section class="connection connecting" id="mqtt-connection" aria-live="polite">
+  <div class="mqtt-status">
+   <span class="dot"></span>
+   <span class="connection-title" id="mqtt-title">MQTT: Checking connection...</span>
+   <span class="connection-detail" id="mqtt-detail">Waiting for server status</span>
+  </div>
+  <div class="mqtt-telemetry">
+   <div>
+    <div class="mqtt-telemetry-label">Last telemetry sent</div>
+    <div class="mqtt-telemetry-time" id="last-publish">Not sent yet</div>
+    <div class="mqtt-telemetry-meta" id="publish-meta">Waiting for the first successful MQTT publish</div>
+   </div>
+   <span class="status" id="publish-count">0 messages</span>
+  </div>
+ </section>
+
+ <div class="dashboard">
+  <section class="left-column">
+   <section class="sensor-panel">
+    <h2>Sensor Readings</h2>
+    <div class="sensor-list" id="sensors"></div>
+   </section>
+   <section class="hvac-panel">
+    <h2>HVAC & Onboard Sensor</h2>
+    <div class="hvac-grid">
+     <div class="hvac-card"><h3>Thermostat 1</h3><div class="fields">
+      <label>Setpoint (°C)<input id="t1-setpoint" type="number" step="0.1"></label>
+      <label>Humidity (%RH)<input id="t1-hum" type="number" min="0" max="100" step="0.1"></label>
+      <label>Temperature (°C)<input id="t1-temp" type="number" step="0.1"></label>
+      <label>Operation<select id="t1-mode"><option value="heating">Heating</option><option value="cooling">Cooling</option><option value="auto">Auto</option><option value="off">Off</option></select></label>
+     </div></div>
+     <div class="hvac-card"><h3>Thermostat 2</h3><div class="fields">
+      <label>Setpoint (°C)<input id="t2-setpoint" type="number" step="0.1"></label>
+      <label>Humidity (%RH)<input id="t2-hum" type="number" min="0" max="100" step="0.1"></label>
+      <label>Temperature (°C)<input id="t2-temp" type="number" step="0.1"></label>
+      <label>Operation<select id="t2-mode"><option value="heating">Heating</option><option value="cooling">Cooling</option><option value="auto">Auto</option><option value="off">Off</option></select></label>
+     </div></div>
+     <div class="hvac-card"><h3>MAU</h3><div class="fields">
+      <label>Temperature (°C)<input id="mau-temp" type="number" step="0.1"></label>
+      <label>Humidity (%RH)<input id="mau-hum" type="number" min="0" max="100" step="0.1"></label>
+     </div></div>
+     <div class="hvac-card"><h3>Equipment status</h3><div class="hvac-flags">
+      <label class="flag-field">Heat pump<select id="heat-pump"><option>OFF</option><option>ON</option></select></label>
+      <label class="flag-field">Gas furnace<select id="gas-furnace"><option>OFF</option><option>ON</option></select></label>
+      <label class="flag-field">HVAC connected<select id="hvac-connected"><option value="true">True</option><option value="false">False</option></select></label>
+     </div></div>
+    </div>
+    <div class="onboard">Onboard sensor (generated for each telemetry): <strong id="onboard-reading">-- °C · -- %RH</strong></div>
+   </section>
+   <div class="actions">
+    <button id="save-button" onclick="saveAndApply()">Save & Apply</button>
+    <button class="secondary" onclick="publishNow()">Publish Now</button>
+    <span class="status" id="status">Loading sensor values...</span>
+   </div>
+   <div class="info">Save & Apply stores Sensor Readings and HVAC settings together. Energy prices and HVAC performance curves are received from Cloud through MQTT downlink.</div>
+  </section>
+  <section class="right-column">
+   <section class="sop-panel">
+    <div class="sop-header">
+     <h2>System Operating Parameters (SOP)</h2>
+     <button class="secondary" id="request-sop-button" onclick="requestSop()">Request SOP</button>
+    </div>
+    <div id="sop-content" class="sop-empty">Waiting for SOP configuration from Cloud...</div>
+    <div class="sop-meta" id="sop-updated">Last received: Not received yet</div>
+   </section>
+   <section class="energy-panel">
+    <h2>Energy Price & Low-Cost Heating</h2>
+    <div class="energy-grid">
+     <div class="energy-item"><div class="energy-label">Electricity price</div><div class="energy-value" id="electricity-price">--</div><div class="energy-subtitle" id="electricity-mode">Waiting for Cloud</div></div>
+     <div class="energy-item"><div class="energy-label">Gas price</div><div class="energy-value" id="gas-price">3.52 cent/kWh</div><div class="energy-subtitle" id="gas-mode">Default gas price</div></div>
+     <div class="energy-item"><div class="energy-label">TOU period</div><div class="energy-value" id="tou-period">--</div></div>
+     <div class="energy-item"><div class="energy-label">Season</div><div class="energy-value" id="season">--</div></div>
+     <div class="energy-item"><div class="energy-label">Energy interval</div><div class="energy-value" id="energy-interval">--</div></div>
+     <div class="energy-item"><div class="energy-label">Outdoor temperature (Sensor 1)</div><div class="energy-value" id="oat-value">-- °C</div></div>
+     <div class="energy-item"><div class="energy-label">HVAC performance curves</div><div class="energy-value" id="curves-status">Waiting</div></div>
+    </div>
+    <div class="energy-result">
+     <div class="energy-label">Recommended heating source</div>
+     <strong id="heating-source">Waiting for data</strong>
+     <div class="reason" id="heating-reason">Calculation runs after prices and HVAC curves are received.</div>
+    </div>
+    <div class="energy-grid" style="margin-top:10px">
+     <div class="energy-item"><div class="energy-label">Electric COP (eCOP)</div><div class="energy-value" id="ecop">--</div></div>
+     <div class="energy-item"><div class="energy-label">Gas efficiency</div><div class="energy-value" id="gas-efficiency">--</div></div>
+     <div class="energy-item"><div class="energy-label">Efficiency ratio (A)</div><div class="energy-value" id="ratio-a">--</div></div>
+     <div class="energy-item"><div class="energy-label">Tariff ratio (B)</div><div class="energy-value" id="ratio-b">--</div></div>
+    </div>
+    <div class="energy-status" id="energy-status">Prices and HVAC performance curves are supplied by Cloud.</div>
+    <div class="energy-status" id="command-status">Source command: not sent</div>
+   </section>
+  </section>
+ </div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+
+const API_BASE = '/simulator';
+
+async function apiFetch(path, options = {}) {
+    return fetch(`${API_BASE}${path}`, options);
+}
+
+
+let currentSensors=[];
+let stateRequestInProgress=false;
+
+
+
+function renderSensors(sensors){
+ currentSensors=sensors;
+ $('sensors').innerHTML=sensors.map(s=>`
+  <section class="sensor">
+   <h3>Sensor ${s.id}</h3>
+   <div class="fields">
+    <label>Temperature (°C)
+     <input type="number" step="0.1" min="-40" max="100" id="temp-${s.id}" value="${Number(s.temp).toFixed(1)}">
+    </label>
+    <label>Humidity (%RH)
+     <input type="number" step="0.1" min="0" max="100" id="hum-${s.id}" value="${Number(s.hum).toFixed(1)}">
+    </label>
+   </div>
+  </section>`).join('');
+}
+
+function renderHvac(data){
+ const h=data.hvac||{};
+ const t1=h.thermostats1||{},t2=h.thermostats2||{},m=h.mau||{};
+ const values={
+  't1-setpoint':t1.setpoint,'t1-hum':t1.hum,'t1-temp':t1.temp,'t1-mode':t1.op_mode,
+  't2-setpoint':t2.setpoint,'t2-hum':t2.hum,'t2-temp':t2.temp,'t2-mode':t2.op_mode,
+  'mau-temp':m.temp,'mau-hum':m.hum,'heat-pump':h.heat_pump,'gas-furnace':h.gas_furnace,
+  'hvac-connected':String(h.is_connected)
+ };
+ Object.entries(values).forEach(([id,value])=>{if(value!==undefined && $(id)!==document.activeElement)$(id).value=value;});
+ const onboard=data.onboard_sensor||{};
+ $('onboard-reading').textContent=`${Number(onboard.temp??0).toFixed(1)} °C · ${Number(onboard.hum??0).toFixed(1)} %RH`;
+}
+
+
+function updateLastPublish(data){
+ const last=data.last_publish;
+ $('last-publish').textContent=last||'Not sent yet';
+ $('publish-meta').textContent=last?'Last successful MQTT publish':'Waiting for the first successful MQTT publish';
+ const count=Number(data.publish_count||0);
+ $('publish-count').textContent=`${count} ${count===1?'message':'messages'}`;
+}
+
+function updateMqttStatus(data){
+ const status=String(data.mqtt_status||'Unknown');
+ const connected=Boolean(data.mqtt_connected);
+ const panel=$('mqtt-connection');
+ panel.classList.remove('connected','connecting','disconnected','error');
+ if(connected){
+  panel.classList.add('connected');
+  $('mqtt-title').textContent='MQTT: Connected';
+ }else if(/connect|retry|initializ/i.test(status)){
+  panel.classList.add('connecting');
+  $('mqtt-title').textContent='MQTT: Connecting';
+ }else if(/disabled|missing|error|fail/i.test(status)){
+  panel.classList.add('error');
+  $('mqtt-title').textContent='MQTT: Not connected';
+ }else{
+  panel.classList.add('disconnected');
+  $('mqtt-title').textContent='MQTT: Disconnected';
+ }
+ const endpoint=data.mqtt_host?`${data.mqtt_host}:${data.mqtt_port}`:'';
+ $('mqtt-detail').textContent=connected?(endpoint?`Broker ${endpoint}`:'Broker connection established'):status;
+}
+
+const SOP_LABELS={
+ sourceDecisionPersistence:'Source Decision Persistence',
+ minimumHeatPumpOnTime:'Minimum Heat Pump ON Time',
+ minimumFurnaceOnTimeAfterOverride:'Minimum Furnace ON Time After Override',
+ economicEmissionsGain:'Economic Emissions Gain',
+ minimumHeatPumpOffTime:'Minimum Heat Pump OFF Time',
+ maximumNormalSwitching:'Maximum Normal Switching'
+};
+
+function renderSop(sop){
+ const values=(sop&&sop.values)||{};
+ const entries=Object.entries(values);
+ const container=$('sop-content');
+ if(!entries.length){
+  container.className='sop-empty';
+  container.textContent='Waiting for SOP configuration from Cloud...';
+ }else{
+  container.className='';
+  const rows=entries.map(([key,item])=>{
+   const enabled=Boolean(item.enabled);
+   const value=item.value===null||item.value===undefined?'Not set':String(item.value);
+   const label=SOP_LABELS[key]||key;
+   return `<tr><td>${escapeHtml(label)}</td><td class="${enabled?'sop-enabled':'sop-disabled'}">${enabled?'Enabled':'Disabled'}</td><td>${escapeHtml(value)}</td></tr>`;
+  }).join('');
+  container.innerHTML=`<table class="sop-table"><thead><tr><th>Parameter</th><th>Status</th><th>Value</th></tr></thead><tbody>${rows}</tbody></table>`;
+ }
+ $('sop-updated').textContent=`Last received: ${(sop&&sop.received_at)||'Not received yet'}`;
+}
+
+function escapeHtml(value){
+ return String(value).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+}
+
+async function requestSop(){
+ const button=$('request-sop-button');
+ button.disabled=true;
+ button.textContent='Requesting...';
+ try{
+  const r=await apiFetch('/api/sop/request',{method:'POST'});
+  const d=await r.json();
+  if(!r.ok)throw new Error(d.error||`HTTP ${r.status}`);
+  $('status').textContent=d.message||'SOP request sent';
+ }catch(e){
+  $('status').textContent=`SOP request failed: ${e.message}`;
+ }finally{
+  button.disabled=false;
+  button.textContent='Request SOP';
+ }
+}
+
+async function requestState(){
+ if(stateRequestInProgress)return;
+ stateRequestInProgress=true;
+ try{
+   const r = await apiFetch('/api/state', {cache:'no-store'});
+if(!r.ok)throw new Error(`HTTP ${r.status}`);
+  const d=await r.json();
+  updateMqttStatus(d);
+  updateLastPublish(d);
+  renderEnergy(d.energy);
+  renderSop(d.sop);
+  renderHvac(d);
+  return d;
+ }catch(e){
+  $('mqtt-connection').className='connection error';
+  $('mqtt-title').textContent='MQTT: Status unavailable';
+  $('mqtt-detail').textContent='Cannot reach simulator backend';
+ }finally{stateRequestInProgress=false;}
+}
+
+async function loadState(){
+ try{
+  const d=await requestState();
+  if(d){
+   renderSensors(d.sensors||[]);
+   renderHvac(d);
+   $('status').textContent=`Simulator: ${d.simulator_running?'Running':'Stopped'} · Published: ${d.publish_count||0}`;
+  }
+ }catch(e){$('status').textContent=`Unable to load state: ${e.message}`;}
+}
+
+async function saveAndApply(){
+ const sensors=currentSensors.map(s=>({
+  id:s.id,temp:Number($('temp-'+s.id).value),hum:Number($('hum-'+s.id).value)
+ }));
+ if(sensors.some(s=>!Number.isFinite(s.temp)||!Number.isFinite(s.hum))){
+  $('status').textContent='Please enter valid sensor temperature and humidity values.';return;
+ }
+ const number=id=>Number($(id).value);
+ const hvac={
+  thermostats1:{setpoint:number('t1-setpoint'),hum:number('t1-hum'),temp:number('t1-temp'),op_mode:$('t1-mode').value},
+  thermostats2:{setpoint:number('t2-setpoint'),hum:number('t2-hum'),temp:number('t2-temp'),op_mode:$('t2-mode').value},
+  mau:{temp:number('mau-temp'),hum:number('mau-hum')},
+  heat_pump:$('heat-pump').value,gas_furnace:$('gas-furnace').value,
+  is_connected:$('hvac-connected').value==='true'
+ };
+ const numeric=[hvac.thermostats1.setpoint,hvac.thermostats1.hum,hvac.thermostats1.temp,hvac.thermostats2.setpoint,hvac.thermostats2.hum,hvac.thermostats2.temp,hvac.mau.temp,hvac.mau.hum];
+ if(numeric.some(v=>!Number.isFinite(v))){$('status').textContent='Please enter valid HVAC values.';return;}
+ $('save-button').disabled=true;
+ $('status').textContent='Saving sensor and HVAC settings...';
+ try{
+  const r=await apiFetch('/api/apply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sensors,hvac})});
+  const d=await r.json();
+  if(!r.ok)throw new Error(d.error||`HTTP ${r.status}`);
+  currentSensors=sensors.map(s=>({...currentSensors.find(x=>x.id===s.id),...s}));
+  $('status').textContent=d.message||'Sensor and HVAC settings saved';
+  await requestState();
+ }catch(e){$('status').textContent=`Save & Apply failed: ${e.message}`;}
+ finally{$('save-button').disabled=false;}
+}
+
+function renderEnergy(energy){
+ const e=energy||{},r=e.result||{};
+ $('electricity-price').textContent=e.electricity_cost==null?'Not received':`${Number(e.electricity_cost).toFixed(3)} cent/kWh`;
+ $('gas-price').textContent=e.gas_cost==null?'--':`${Number(e.gas_cost).toFixed(3)} cent/kWh`;
+ $('electricity-mode').textContent=e.electricity_mode||'Electricity rate from Cloud';
+ $('gas-mode').textContent=e.gas_mode||'Gas rate';
+ $('tou-period').textContent=e.tou_period??'--';
+ $('season').textContent=e.season??'--';
+ $('energy-interval').textContent=e.energy_interval??'--';
+ $('curves-status').textContent=e.curves_ready?'Received':'Waiting';
+ $('oat-value').textContent=r.oat==null?'-- °C':`${Number(r.oat).toFixed(1)} °C`;
+ $('heating-source').textContent=r.heating_source==='HP_HEAT'?'Heat Pump (Electric)':r.heating_source==='FURNACE_HEAT'?'Gas Furnace':(r.status==='waiting'?'Waiting for data':'No previous source');
+ $('heating-source').className=r.heating_source==='HP_HEAT'?'source-hp':r.heating_source==='FURNACE_HEAT'?'source-gas':'';
+ $('heating-reason').textContent=r.reason||'Waiting for prices, outdoor temperature and HVAC curves.';
+ $('ecop').textContent=r.ecop==null?'--':Number(r.ecop).toFixed(3);
+ $('gas-efficiency').textContent=r.gas_efficiency==null?'--':`${Number(r.gas_efficiency).toFixed(2)}%`;
+ $('ratio-a').textContent=r.efficiency_ratio==null?'--':Number(r.efficiency_ratio).toFixed(3);
+ $('ratio-b').textContent=r.tariff_ratio==null?'--':Number(r.tariff_ratio).toFixed(3);
+ $('energy-status').textContent=r.status==='calculated'?'Low-cost calculation updated from latest sensor and Cloud data.':(r.reason||'Waiting for Cloud data.');
+ $('command-status').textContent=`Source command: ${e.last_command_status||'not sent'}`;
+}
+
+async function publishNow(){
+ try{
+  const r=await apiFetch('/api/publish',{method:'POST'});
+  const d=await r.json();
+  $('status').textContent=d.message||d.error||'Publish request completed';
+  await requestState();
+ }catch(e){$('status').textContent=`Publish failed: ${e.message}`;}
+}
+
+loadState();
+setInterval(requestState,2000);
+</script>
+</body>
+</html>

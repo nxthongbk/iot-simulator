@@ -63,6 +63,35 @@ button:disabled{opacity:.55;cursor:not-allowed}
 .energy-result strong{font-size:18px}
 .energy-result .reason{font-size:13px;color:#596579;margin-top:6px;line-height:1.45}
 .energy-status{font-size:13px;color:#667085;margin-top:10px;line-height:1.45}
+.sop-panel{background:#fff;border:1px solid #dfe4ec;border-radius:12px;padding:17px;min-width:0}
+.sop-panel h2{font-size:18px;margin:0}
+.sop-header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.sop-header-copy{display:grid;gap:4px}
+.sop-description{font-size:12px;color:#667085}
+.sop-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-bottom:14px}
+.sop-stat{padding:11px 12px;border:1px solid #e4e7ec;border-radius:9px;background:#f8fafc;min-width:0}
+.sop-stat-label{font-size:11px;color:#667085;margin-bottom:5px}
+.sop-stat-value{font-size:22px;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
+.sop-stat.enabled .sop-stat-value{color:#15803d}
+.sop-stat.disabled .sop-stat-value{color:#667085}
+.sop-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.sop-card{border:1px solid #e1e6ee;border-radius:9px;padding:13px;min-width:0;background:#fff}
+.sop-card-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.sop-name{font-size:13px;font-weight:700;line-height:1.4;color:#263445;overflow-wrap:anywhere}
+.sop-key{font-size:10px;color:#98a2b3;margin-top:4px;overflow-wrap:anywhere}
+.sop-state{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;border-radius:20px;padding:4px 8px;font-size:10px;font-weight:700;flex:0 0 auto}
+.sop-state:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.sop-state.on{color:#15803d;background:#dcfce7}
+.sop-state.off{color:#667085;background:#eef1f5}
+.sop-value-row{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-top:13px;padding-top:10px;border-top:1px solid #eef1f5}
+.sop-value-label{font-size:11px;color:#667085}
+.sop-value{font-size:17px;font-weight:700;color:#202938;text-align:right;overflow-wrap:anywhere}
+.sop-value.is-empty{font-size:13px;font-weight:500;color:#98a2b3}
+.sop-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:11px;color:#667085;margin-top:13px;padding-top:10px;border-top:1px solid #eef1f5}
+.sop-live{display:inline-flex;align-items:center;gap:6px}
+.sop-live:before{content:"";width:7px;height:7px;border-radius:50%;background:#16a34a}
+.sop-empty{padding:20px 14px;background:#f8fafc;border:1px dashed #cbd3df;border-radius:9px;color:#667085;font-size:13px;text-align:center;line-height:1.5}
+@media(max-width:620px){.sop-grid{grid-template-columns:1fr}.sop-summary{gap:6px}.sop-stat{padding:9px}.sop-stat-value{font-size:19px}.sop-state{font-size:9px;padding:4px 6px}}
 .source-hp{color:#1769aa}.source-gas{color:#a15c00}
 .info{margin-top:18px;padding:13px 15px;background:#fff;border:1px solid #dfe4ec;border-radius:8px;color:#596579;font-size:13px;line-height:1.5}
 @media(max-width:900px){.dashboard{grid-template-columns:1fr}}
@@ -131,6 +160,22 @@ button:disabled{opacity:.55;cursor:not-allowed}
    <div class="info">Save & Apply stores Sensor Readings and HVAC settings together. Energy prices and HVAC performance curves are received from Cloud through MQTT downlink.</div>
   </section>
   <section class="right-column">
+   <section class="sop-panel">
+    <div class="sop-header">
+     <div class="sop-header-copy">
+      <h2>System Operating Parameters</h2>
+      <div class="sop-description">Live configuration received from Cloud</div>
+     </div>
+     <button class="secondary" id="request-sop-button" onclick="requestSop()">↻ Request SOP</button>
+    </div>
+    <div class="sop-summary" aria-live="polite">
+     <div class="sop-stat"><div class="sop-stat-label">TOTAL PARAMETERS</div><div class="sop-stat-value" id="sop-total">--</div></div>
+     <div class="sop-stat enabled"><div class="sop-stat-label">ENABLED</div><div class="sop-stat-value" id="sop-enabled">--</div></div>
+     <div class="sop-stat disabled"><div class="sop-stat-label">DISABLED</div><div class="sop-stat-value" id="sop-disabled">--</div></div>
+    </div>
+    <div id="sop-content" class="sop-empty">Waiting for SOP configuration from Cloud...<br>Parameters will appear here when the MQTT downlink is received.</div>
+    <div class="sop-meta"><span class="sop-live" id="sop-source-status">Waiting for Cloud data</span><span id="sop-updated">Last received: Not received yet</span></div>
+   </section>
    <section class="energy-panel">
     <h2>Energy Price & Low-Cost Heating</h2>
     <div class="energy-grid">
@@ -235,6 +280,80 @@ function updateMqttStatus(data){
  $('mqtt-detail').textContent=connected?(endpoint?`Broker ${endpoint}`:'Broker connection established'):status;
 }
 
+const SOP_LABELS={
+ sourceDecisionPersistence:'Source Decision Persistence',
+ minimumHeatPumpOnTime:'Minimum Heat Pump ON Time',
+ minimumFurnaceOnTimeAfterOverride:'Minimum Furnace ON Time After Override',
+ economicEmissionsGain:'Economic Emissions Gain',
+ minimumHeatPumpOffTime:'Minimum Heat Pump OFF Time',
+ maximumNormalSwitching:'Maximum Normal Switching'
+};
+const SOP_ORDER=Object.keys(SOP_LABELS);
+
+function formatSopValue(value){
+ if(value===null||value===undefined||value==='')return 'Not configured';
+ if(typeof value==='boolean')return value?'True':'False';
+ if(typeof value==='object')return JSON.stringify(value);
+ return String(value);
+}
+
+function renderSop(sop){
+ const values=(sop&&sop.values)||{};
+ const entries=Object.entries(values).sort((a,b)=>{
+  const ai=SOP_ORDER.indexOf(a[0]),bi=SOP_ORDER.indexOf(b[0]);
+  return (ai<0?999:ai)-(bi<0?999:bi)||a[0].localeCompare(b[0]);
+ });
+ const container=$('sop-content');
+ const enabledCount=entries.filter(([,item])=>Boolean(item.enabled)).length;
+ const disabledCount=entries.length-enabledCount;
+ $('sop-total').textContent=entries.length;
+ $('sop-enabled').textContent=enabledCount;
+ $('sop-disabled').textContent=disabledCount;
+ if(!entries.length){
+  container.className='sop-empty';
+  container.innerHTML='Waiting for SOP configuration from Cloud...<br>Parameters will appear here when the MQTT downlink is received.';
+  $('sop-source-status').textContent='Waiting for Cloud data';
+ }else{
+  container.className='sop-grid';
+  container.innerHTML=entries.map(([key,item])=>{
+   const enabled=Boolean(item.enabled);
+   const rawValue=formatSopValue(item.value);
+   const empty=rawValue==='Not configured';
+   const label=SOP_LABELS[key]||key;
+   return `<article class="sop-card">
+    <div class="sop-card-top">
+     <div><div class="sop-name">${escapeHtml(label)}</div><div class="sop-key">${escapeHtml(key)}</div></div>
+     <span class="sop-state ${enabled?'on':'off'}">${enabled?'Enabled':'Disabled'}</span>
+    </div>
+    <div class="sop-value-row"><span class="sop-value-label">Configured value</span><span class="sop-value ${empty?'is-empty':''}">${escapeHtml(rawValue)}</span></div>
+   </article>`;
+  }).join('');
+  $('sop-source-status').textContent='Cloud configuration received';
+ }
+ $('sop-updated').textContent=`Last received: ${(sop&&sop.received_at)||'Not received yet'}`;
+}
+
+function escapeHtml(value){
+ return String(value).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+}
+
+async function requestSop(){
+ const button=$('request-sop-button');
+ button.disabled=true;
+ button.textContent='Requesting...';
+ try{
+  const r=await apiFetch('/api/sop/request',{method:'POST'});
+  const d=await r.json();
+  if(!r.ok)throw new Error(d.error||`HTTP ${r.status}`);
+  $('status').textContent=d.message||'SOP request sent';
+ }catch(e){
+  $('status').textContent=`SOP request failed: ${e.message}`;
+ }finally{
+  button.disabled=false;
+  button.textContent='Request SOP';
+ }
+}
+
 async function requestState(){
  if(stateRequestInProgress)return;
  stateRequestInProgress=true;
@@ -245,6 +364,7 @@ if(!r.ok)throw new Error(`HTTP ${r.status}`);
   updateMqttStatus(d);
   updateLastPublish(d);
   renderEnergy(d.energy);
+  renderSop(d.sop);
   renderHvac(d);
   return d;
  }catch(e){
