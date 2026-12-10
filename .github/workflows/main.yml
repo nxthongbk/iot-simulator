@@ -118,13 +118,26 @@ jobs:
       #     push: true
       #     tags: nxthongbk/gnet-device-simulator-dev-261006-000000020:latest
 
-      - name: Build and push GNET-device-simulator-DEV-261028-000000029
-        id: GNET-device-simulator-DEV-261028-000000029
+      # ENBRIDGE
+
+      # - name: Build and push GNET-device-simulator-DEV-261028-000000029
+      #   id: GNET-device-simulator-DEV-261028-000000029
+      #   uses: docker/build-push-action@v2
+      #   with:
+      #     context: ./GNET-device-simulator-DEV-261028-000000029
+      #     file: ./GNET-device-simulator-DEV-261028-000000029/Dockerfile
+      #     push: true
+      #     tags: nxthongbk/gnet-device-simulator-dev-261028-000000029:latest
+
+      #TMA
+
+      - name: Build and push DEV-261006-000000020
+        id: DEV-261006-000000020
         uses: docker/build-push-action@v2
         with:
-          context: ./GNET-device-simulator-DEV-261028-000000029
-          file: ./GNET-device-simulator-DEV-261028-000000029/Dockerfile
+          context: ./DEV-261006-000000020
+          file: ./DEV-261006-000000020/Dockerfile
           push: true
-          tags: nxthongbk/gnet-device-simulator-dev-261028-000000029:latest
+          tags: nxthongbk/gnet-device-simulator-dev-261006-000000020:latest
 
         
