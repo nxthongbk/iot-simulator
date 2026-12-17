@@ -159,6 +159,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
       <label>Humidity (%RH)<input id="mau-hum" type="number" min="0" max="100" step="0.1"></label>
      </div></div>
      <div class="hvac-card"><h3>Equipment status</h3><div class="hvac-flags">
+      <label class="flag-field">HVAC mode<select id="hvac-mode" onchange="syncHvacMode()"><option value="heating">Heating</option><option value="cooling">Cooling</option><option value="mixed" disabled>Mixed / Individual</option></select></label>
       <label class="flag-field">Heat pump<select id="heat-pump"><option>OFF</option><option>ON</option></select></label>
       <label class="flag-field">Gas furnace<select id="gas-furnace"><option>OFF</option><option>ON</option></select></label>
       <label class="flag-field">HVAC connected<select id="hvac-connected"><option value="true">True</option><option value="false">False</option></select></label>
@@ -236,7 +237,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
 <script>
 const $=id=>document.getElementById(id);
 
-const API_BASE = '/simulator1';
+const API_BASE = '/simulator';
 
 async function apiFetch(path, options = {}) {
     return fetch(`${API_BASE}${path}`, options);
@@ -274,6 +275,10 @@ function renderHvac(data){
   'hvac-connected':String(h.is_connected)
  };
  Object.entries(values).forEach(([id,value])=>{if(value!==undefined && $(id)!==document.activeElement)$(id).value=value;});
+ const mode1=String(t1.op_mode||'heating').toLowerCase();
+ const mode2=String(t2.op_mode||'heating').toLowerCase();
+ const globalMode=(mode1===mode2 && ['heating','cooling'].includes(mode1))?mode1:'mixed';
+ if($('hvac-mode')!==document.activeElement)$('hvac-mode').value=globalMode;
  const onboard=data.onboard_sensor||{};
  $('onboard-reading').textContent=`${Number(onboard.temp??0).toFixed(1)} °C · ${Number(onboard.hum??0).toFixed(1)} %RH`;
 }
@@ -432,7 +437,15 @@ async function loadState(){
  }catch(e){$('status').textContent=`Unable to load state: ${e.message}`;}
 }
 
+function syncHvacMode(){
+ const mode=$('hvac-mode').value;
+ if(mode!=='heating' && mode!=='cooling')return;
+ $('t1-mode').value=mode;
+ $('t2-mode').value=mode;
+}
+
 async function saveAndApply(){
+ syncHvacMode();
  const sensors=currentSensors.map(s=>({
   id:s.id,temp:Number($('temp-'+s.id).value),hum:Number($('hum-'+s.id).value)
  }));
