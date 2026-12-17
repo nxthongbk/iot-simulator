@@ -159,7 +159,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
       <label>Humidity (%RH)<input id="mau-hum" type="number" min="0" max="100" step="0.1"></label>
      </div></div>
      <div class="hvac-card"><h3>Equipment status</h3><div class="hvac-flags">
-      <label class="flag-field">HVAC mode<select id="hvac-mode" onchange="syncHvacMode()"><option value="heating">Heating</option><option value="cooling">Cooling</option><option value="mixed" disabled>Mixed / Individual</option></select></label>
+      <label class="flag-field">HVAC mode<select id="hvac-mode" onchange="changeHvacMode()"><option value="heating">Heating</option><option value="cooling">Cooling</option><option value="mixed" disabled>Mixed / Individual</option></select></label>
       <label class="flag-field">Heat pump<select id="heat-pump"><option>OFF</option><option>ON</option></select></label>
       <label class="flag-field">Gas furnace<select id="gas-furnace"><option>OFF</option><option>ON</option></select></label>
       <label class="flag-field">HVAC connected<select id="hvac-connected"><option value="true">True</option><option value="false">False</option></select></label>
@@ -437,15 +437,29 @@ async function loadState(){
  }catch(e){$('status').textContent=`Unable to load state: ${e.message}`;}
 }
 
-function syncHvacMode(){
+async function changeHvacMode(){
  const mode=$('hvac-mode').value;
  if(mode!=='heating' && mode!=='cooling')return;
  $('t1-mode').value=mode;
  $('t2-mode').value=mode;
+ $('hvac-mode').disabled=true;
+ $('status').textContent=`Applying ${mode} mode and sending operation_mode to Cloud...`;
+ try{
+  const r=await apiFetch('/api/operation-mode',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode})});
+  const d=await r.json();
+  if(!r.ok)throw new Error(d.error||`HTTP ${r.status}`);
+  $('status').textContent=d.message||`${mode} mode sent to Cloud`;
+  await requestState();
+ }catch(e){
+  $('status').textContent=`HVAC mode update failed: ${e.message}`;
+  // Refresh the dashboard from backend state so the UI does not imply an uplink succeeded.
+  await requestState();
+ }finally{
+  $('hvac-mode').disabled=false;
+ }
 }
 
 async function saveAndApply(){
- syncHvacMode();
  const sensors=currentSensors.map(s=>({
   id:s.id,temp:Number($('temp-'+s.id).value),hum:Number($('hum-'+s.id).value)
  }));

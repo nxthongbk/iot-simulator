@@ -785,6 +785,53 @@ def save_hvac_settings(data):
         state["hvac"].update(validated)
 
 
+def set_manual_hvac_mode(mode):
+    """Apply a dashboard Heating/Cooling selection and report it to Cloud."""
+    mode = str(mode or "").strip().lower()
+    if mode not in ("heating", "cooling"):
+        raise ValueError("HVAC mode must be heating or cooling")
+
+    with lock:
+        # Keep the selected thermostat modes synchronized with the dashboard mode.
+        state["hvac"]["thermostats1"]["op_mode"] = mode
+        state["hvac"]["thermostats2"]["op_mode"] = mode
+
+        if mode == "cooling":
+            source = "COOLING"
+        elif state["hvac"].get("gas_furnace") == "ON" and state["hvac"].get("heat_pump") != "ON":
+            source = "FURNACE_HEAT"
+        else:
+            source = "HP_HEAT"
+
+        current = dict(state["operation_mode"].get("operation", {}))
+        current.update({
+            "operating_mode": "MANUAL",
+            "source": source,
+            "initiated_by": "SFSC",
+        })
+        state["operation_mode"] = {"mode": "LOCAL", "operation": current}
+        confirmed = {
+            "mode": state["operation_mode"]["mode"],
+            "operation": dict(state["operation_mode"]["operation"]),
+        }
+
+    if not MQTT_ENABLED or mqtt_client is None or not mqtt_connected:
+        raise RuntimeError(f"HVAC mode updated locally, but MQTT uplink was not sent: {mqtt_status}")
+
+    message = {
+        "type": "CONFIG",
+        "timestamp": int(time.time()),
+        "data": {"operation_mode": confirmed},
+    }
+    payload_text = json.dumps(message, separators=(",", ":"))
+    info = mqtt_client.publish(REQUEST_TOPIC, payload_text, qos=1)
+    if info.rc != mqtt.MQTT_ERR_SUCCESS:
+        raise RuntimeError(f"HVAC operation_mode uplink failed (rc={info.rc})")
+
+    print(f"[HVAC MODE] Uplink sent | {REQUEST_TOPIC} | {payload_text}")
+    return {"ok": True, "message": f"{mode.title()} mode applied and operation_mode sent to Cloud", "operation_mode": confirmed}
+
+
 def publish_current_telemetry():
     payload = build_telemetry()
     payload_text = json.dumps(payload, separators=(",", ":"))
@@ -865,6 +912,12 @@ class SimulatorRequestHandler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
 
         try:
+            if path == "/api/operation-mode":
+                data = self.read_json()
+                result = set_manual_hvac_mode(data.get("mode"))
+                self.send_json(result)
+                return
+
             if path == "/api/apply":
                 data = self.read_json()
                 save_sensor_readings(data)
