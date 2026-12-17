@@ -140,4 +140,12 @@ jobs:
           push: true
           tags: nxthongbk/gnet-device-simulator-dev-261006-000000020:latest
 
-        
+      - name: Build and push DEV-261028-000000027
+        id: DEV-261028-000000027
+        uses: docker/build-push-action@v2
+        with:
+          context: ./DEV-261028-000000027
+          file: ./DEV-261028-000000027/Dockerfile
+          push: true
+          tags: nxthongbk/gnet-device-simulator-dev-261028-000000027:latest
+
