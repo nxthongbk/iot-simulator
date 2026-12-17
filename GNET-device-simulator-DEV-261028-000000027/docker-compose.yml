@@ -1,0 +1,23 @@
+services:
+  sensor-simulator:
+    build: .
+    container_name: sensor-simulator
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-5000}:5000"
+    environment:
+      DEVICE_ID: ${DEVICE_ID:-DEV-261028-000000029}
+      MQTT_HOST: ${MQTT_HOST:-sfscm.net}
+      MQTT_PORT: ${MQTT_PORT:-8883}
+      MQTT_ENABLED: ${MQTT_ENABLED:-1}
+      MQTT_CERT: ${MQTT_CERT:-/app/certs/DEV-261028-000000029.crt}
+      MQTT_KEY: ${MQTT_KEY:-/app/certs/DEV-261028-000000029.key}
+      MQTT_CA: ${MQTT_CA:-/app/certs/sfscm.pem}
+      CONFIG_FILE: /data/simulator_config.json
+    volumes:
+      - simulator_config:/data
+      - ./certs:/app/certs:ro
+
+volumes:
+  simulator_config:
+    name: sensor_simulator_config
