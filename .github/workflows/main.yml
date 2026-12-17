@@ -131,14 +131,14 @@ jobs:
 
       #TMA
 
-      - name: Build and push DEV-261006-000000020
-        id: DEV-261006-000000020
-        uses: docker/build-push-action@v2
-        with:
-          context: ./DEV-261006-000000020
-          file: ./DEV-261006-000000020/Dockerfile
-          push: true
-          tags: nxthongbk/gnet-device-simulator-dev-261006-000000020:latest
+      # - name: Build and push DEV-261006-000000020
+      #   id: DEV-261006-000000020
+      #   uses: docker/build-push-action@v2
+      #   with:
+      #     context: ./DEV-261006-000000020
+      #     file: ./DEV-261006-000000020/Dockerfile
+      #     push: true
+      #     tags: nxthongbk/gnet-device-simulator-dev-261006-000000020:latest
 
       - name: Build and push DEV-261028-000000027
         id: DEV-261028-000000027
@@ -148,4 +148,12 @@ jobs:
           file: ./DEV-261028-000000027/Dockerfile
           push: true
           tags: nxthongbk/gnet-device-simulator-dev-261028-000000027:latest
+      - name: Build and push DEV-261028-000000029
+        id: DEV-261028-000000029
+        uses: docker/build-push-action@v2
+        with:
+          context: ./DEV-261028-000000029
+          file: ./DEV-261028-000000029/Dockerfile
+          push: true
+          tags: nxthongbk/gnet-device-simulator-dev-261028-000000029:latest
 
