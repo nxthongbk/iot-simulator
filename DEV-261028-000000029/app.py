@@ -104,12 +104,17 @@ state = {
     "power": {"source": "battery", "bat_level": 90},
     "error_code": 0,
     "operation_mode": {
-        "mode": "local_manual",
+        "mode": "CLOUD",
         "operation": {
-            "heat_source": "HEATPUMP",
-            "return_to_cloud_after_min": 240,
-            "time_remaining_min": 120,
-            "initiated_by": "Admin",
+            "operating_mode": "LOW_COST",
+            "duration": 240,
+            "source": "HP_HEAT",
+            "running_time": 0,
+            "initiated_by": "SFSC",
+            "winter_setpoint": 21,
+            "summer_setpoint": 24,
+            "balance_point": 14,
+            "building_design_heating_load": 1465,
         },
     },
     "last_publish": None,
@@ -150,7 +155,10 @@ def build_telemetry():
             "network": dict(state["network"]),
             "power": dict(state["power"]),
             "error_code": int(state["error_code"]),
-            "operation_mode": dict(state["operation_mode"]),
+            "operation_mode": {
+                "mode": state["operation_mode"]["mode"],
+                "operation": dict(state["operation_mode"].get("operation", {})),
+            },
         }
     low_cost_result = calculate_low_cost()
     if low_cost_result is not None:
@@ -326,13 +334,112 @@ def interpolate_curve(curve, oat, value_key):
     return None
 
 
+def process_operation_mode_command(operation_mode):
+    """Apply an operation_mode command received from Cloud."""
+    if not isinstance(operation_mode, dict):
+        return False
+
+    requested_mode = str(operation_mode.get("mode", "")).upper()
+    allowed_modes = {"CLOUD", "LOCAL_AUTO", "LOCAL_MANUAL"}
+    if requested_mode not in allowed_modes:
+        print(f"[OPERATION MODE] Ignored invalid mode: {requested_mode!r}")
+        return False
+
+    incoming_operation = operation_mode.get("operation", {})
+    if not isinstance(incoming_operation, dict):
+        incoming_operation = {}
+
+    allowed_operating_modes = {"LOW_COST", "LOW_EMISSION", "MANUAL"}
+    with lock:
+        current_operation = dict(state["operation_mode"].get("operation", {}))
+
+    # Keep existing values when a command does not include optional settings.
+    updated_operation = current_operation
+    operating_mode = incoming_operation.get("operating_mode")
+    if operating_mode is not None:
+        operating_mode = str(operating_mode).upper()
+        if operating_mode not in allowed_operating_modes:
+            print(f"[OPERATION MODE] Ignored invalid operating_mode: {operating_mode!r}")
+            return False
+        updated_operation["operating_mode"] = operating_mode
+
+    string_fields = ("source", "initiated_by")
+    numeric_fields = (
+        "duration", "running_time", "winter_setpoint", "summer_setpoint",
+        "balance_point", "building_design_heating_load",
+    )
+
+    for field in string_fields:
+        if incoming_operation.get(field) is not None:
+            updated_operation[field] = str(incoming_operation[field])
+
+    for field in numeric_fields:
+        if incoming_operation.get(field) is not None:
+            value = safe_float(incoming_operation[field])
+            if value is None:
+                print(f"[OPERATION MODE] Invalid numeric field {field}: {incoming_operation[field]!r}")
+                return False
+            updated_operation[field] = int(value) if value.is_integer() else value
+
+    with lock:
+        state["operation_mode"] = {
+            "mode": requested_mode,
+            "operation": updated_operation,
+        }
+
+    print("[OPERATION MODE] Applied Cloud command:",
+          json.dumps(state["operation_mode"], ensure_ascii=False))
+    return True
+
+
+def publish_operation_mode_confirmation(command_timestamp=None):
+    """Publish the applied operation_mode state to the attribute uplink topic."""
+    if not MQTT_ENABLED or mqtt_client is None or not mqtt_connected:
+        raise RuntimeError(f"MQTT is not connected: {mqtt_status}")
+
+    with lock:
+        confirmed_operation_mode = {
+            "mode": state["operation_mode"]["mode"],
+            "operation": dict(state["operation_mode"].get("operation", {})),
+        }
+
+    confirmation_payload = {
+        "type": "CONFIRM",
+        "timestamp": int(time.time()),
+        "data": {
+            "operation_mode": confirmed_operation_mode,
+        },
+    }
+    if command_timestamp is not None:
+        confirmation_payload["command_timestamp"] = command_timestamp
+
+    payload_text = json.dumps(confirmation_payload, separators=(",", ":"))
+    info = mqtt_client.publish(REQUEST_TOPIC, payload_text, qos=1)
+    if info.rc != mqtt.MQTT_ERR_SUCCESS:
+        raise RuntimeError(f"Operation mode confirmation publish failed (rc={info.rc})")
+
+    print(f"[OPERATION MODE] Confirmation sent | {REQUEST_TOPIC} | {payload_text}")
+    return confirmation_payload
+
+
 def process_downlink(payload):
-    """Consume Cloud energy_rate, season and HVAC performance-curve updates."""
+    """Consume operation-mode commands and Cloud energy/SOP updates."""
     if not isinstance(payload, dict):
         return
     data = payload.get("data", payload)
     if not isinstance(data, dict):
         return
+
+    # Apply COMMAND operation_mode and confirm the applied state on attribute/uplink.
+    if str(payload.get("type", "")).upper() == "COMMAND":
+        operation_mode = data.get("operation_mode")
+        if isinstance(operation_mode, dict):
+            command_applied = process_operation_mode_command(operation_mode)
+            if command_applied:
+                try:
+                    publish_operation_mode_confirmation(payload.get("timestamp"))
+                except Exception as exc:
+                    print(f"[OPERATION MODE] Confirmation publish failed: {exc}")
 
     # Cloud replies to REQUEST with: {"type":"REQUEST","data":{"sop":{...}}}
     sop = data.get("sop")
@@ -595,7 +702,10 @@ def get_state_snapshot():
             },
             "onboard_sensor": dict(state["onboard_sensor"]),
             "interval": state["interval"],
-            "operation_mode": dict(state["operation_mode"]),
+            "operation_mode": {
+                "mode": state["operation_mode"]["mode"],
+                "operation": dict(state["operation_mode"].get("operation", {})),
+            },
             "last_publish": state["last_publish"],
             "last_payload": state["last_payload"],
             "publish_count": state["publish_count"],
@@ -673,6 +783,61 @@ def save_hvac_settings(data):
 
     with lock:
         state["hvac"].update(validated)
+
+
+def set_manual_hvac_mode(hvac_mode, operation_mode_mode):
+    """Apply dashboard HVAC/control-mode selections and report them to Cloud."""
+    hvac_mode = str(hvac_mode or "").strip().lower()
+    if hvac_mode not in ("heating", "cooling"):
+        raise ValueError("HVAC mode must be heating or cooling")
+
+    operation_mode_mode = str(operation_mode_mode or "").strip().upper()
+    allowed_modes = {"CLOUD", "LOCAL_AUTO", "LOCAL_MANUAL"}
+    if operation_mode_mode not in allowed_modes:
+        raise ValueError("operation_mode.mode must be CLOUD, LOCAL_AUTO, or LOCAL_MANUAL")
+
+    with lock:
+        # Keep the selected thermostat modes synchronized with the dashboard mode.
+        state["hvac"]["thermostats1"]["op_mode"] = hvac_mode
+        state["hvac"]["thermostats2"]["op_mode"] = hvac_mode
+
+        if hvac_mode == "cooling":
+            source = "COOLING"
+        elif state["hvac"].get("gas_furnace") == "ON" and state["hvac"].get("heat_pump") != "ON":
+            source = "FURNACE_HEAT"
+        else:
+            source = "HP_HEAT"
+
+        current = dict(state["operation_mode"].get("operation", {}))
+        current.update({
+            "source": source,
+            "initiated_by": "SFSC",
+        })
+        state["operation_mode"] = {"mode": operation_mode_mode, "operation": current}
+        confirmed = {
+            "mode": state["operation_mode"]["mode"],
+            "operation": dict(state["operation_mode"]["operation"]),
+        }
+
+    if not MQTT_ENABLED or mqtt_client is None or not mqtt_connected:
+        raise RuntimeError(f"Operation mode updated locally, but MQTT uplink was not sent: {mqtt_status}")
+
+    message = {
+        "type": "CONFIG",
+        "timestamp": int(time.time()),
+        "data": {"operation_mode": confirmed},
+    }
+    payload_text = json.dumps(message, separators=(",", ":"))
+    info = mqtt_client.publish(REQUEST_TOPIC, payload_text, qos=1)
+    if info.rc != mqtt.MQTT_ERR_SUCCESS:
+        raise RuntimeError(f"Operation mode uplink failed (rc={info.rc})")
+
+    print(f"[OPERATION MODE] Uplink sent | {REQUEST_TOPIC} | {payload_text}")
+    return {
+        "ok": True,
+        "message": f"{operation_mode_mode} / {hvac_mode.title()} applied and operation_mode sent to Cloud",
+        "operation_mode": confirmed,
+    }
 
 
 def publish_current_telemetry():
@@ -755,6 +920,12 @@ class SimulatorRequestHandler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
 
         try:
+            if path == "/api/operation-mode":
+                data = self.read_json()
+                result = set_manual_hvac_mode(data.get("hvac_mode"), data.get("operation_mode_mode"))
+                self.send_json(result)
+                return
+
             if path == "/api/apply":
                 data = self.read_json()
                 save_sensor_readings(data)
