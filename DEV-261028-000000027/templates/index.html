@@ -159,7 +159,8 @@ button:disabled{opacity:.55;cursor:not-allowed}
       <label>Humidity (%RH)<input id="mau-hum" type="number" min="0" max="100" step="0.1"></label>
      </div></div>
      <div class="hvac-card"><h3>Equipment status</h3><div class="hvac-flags">
-      <label class="flag-field">HVAC mode<select id="hvac-mode" onchange="changeHvacMode()"><option value="heating">Heating</option><option value="cooling">Cooling</option><option value="mixed" disabled>Mixed / Individual</option></select></label>
+      <label class="flag-field">Operation mode<select id="control-mode" onchange="changeOperationMode()"><option value="CLOUD">CLOUD</option><option value="LOCAL_AUTO">LOCAL_AUTO</option><option value="LOCAL_MANUAL">LOCAL_MANUAL</option></select></label>
+      <label class="flag-field">HVAC mode<select id="hvac-mode" onchange="changeOperationMode()"><option value="heating">Heating</option><option value="cooling">Cooling</option><option value="mixed" disabled>Mixed / Individual</option></select></label>
       <label class="flag-field">Heat pump<select id="heat-pump"><option>OFF</option><option>ON</option></select></label>
       <label class="flag-field">Gas furnace<select id="gas-furnace"><option>OFF</option><option>ON</option></select></label>
       <label class="flag-field">HVAC connected<select id="hvac-connected"><option value="true">True</option><option value="false">False</option></select></label>
@@ -279,6 +280,8 @@ function renderHvac(data){
  const mode2=String(t2.op_mode||'heating').toLowerCase();
  const globalMode=(mode1===mode2 && ['heating','cooling'].includes(mode1))?mode1:'mixed';
  if($('hvac-mode')!==document.activeElement)$('hvac-mode').value=globalMode;
+ const operationMode=String(data.operation_mode?.mode||'CLOUD').toUpperCase();
+ if($('control-mode')!==document.activeElement)$('control-mode').value=['CLOUD','LOCAL_AUTO','LOCAL_MANUAL'].includes(operationMode)?operationMode:'CLOUD';
  const onboard=data.onboard_sensor||{};
  $('onboard-reading').textContent=`${Number(onboard.temp??0).toFixed(1)} °C · ${Number(onboard.hum??0).toFixed(1)} %RH`;
 }
@@ -437,25 +440,27 @@ async function loadState(){
  }catch(e){$('status').textContent=`Unable to load state: ${e.message}`;}
 }
 
-async function changeHvacMode(){
- const mode=$('hvac-mode').value;
- if(mode!=='heating' && mode!=='cooling')return;
- $('t1-mode').value=mode;
- $('t2-mode').value=mode;
+async function changeOperationMode(){
+ const hvacMode=$('hvac-mode').value;
+ const operationModeMode=$('control-mode').value;
+ if(!['heating','cooling'].includes(hvacMode))return;
+ $('t1-mode').value=hvacMode;
+ $('t2-mode').value=hvacMode;
  $('hvac-mode').disabled=true;
- $('status').textContent=`Applying ${mode} mode and sending operation_mode to Cloud...`;
+ $('control-mode').disabled=true;
+ $('status').textContent=`Applying ${operationModeMode} / ${hvacMode} and sending operation_mode to Cloud...`;
  try{
-  const r=await apiFetch('/api/operation-mode',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode})});
+  const r=await apiFetch('/api/operation-mode',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({hvac_mode:hvacMode,operation_mode_mode:operationModeMode})});
   const d=await r.json();
   if(!r.ok)throw new Error(d.error||`HTTP ${r.status}`);
-  $('status').textContent=d.message||`${mode} mode sent to Cloud`;
+  $('status').textContent=d.message||`${operationModeMode} / ${hvacMode} sent to Cloud`;
   await requestState();
  }catch(e){
-  $('status').textContent=`HVAC mode update failed: ${e.message}`;
-  // Refresh the dashboard from backend state so the UI does not imply an uplink succeeded.
+  $('status').textContent=`Operation mode update failed: ${e.message}`;
   await requestState();
  }finally{
   $('hvac-mode').disabled=false;
+  $('control-mode').disabled=false;
  }
 }
 
